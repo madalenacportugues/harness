@@ -1,0 +1,12 @@
+project: gestor-notas
+language: python
+objectives:
+  - id: OBJ-01
+    text: Calcular a média ponderada das notas de um aluno
+constraints:
+  - id: CON-01
+    text: Cada nota está entre 0 e 20
+    check: { type: range, min: 0, max: 20 }
+  - id: CON-02
+    text: O nome do aluno tem no máximo 50 caracteres
+    check: { type: max_length, value: 50 }

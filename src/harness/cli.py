@@ -5,8 +5,10 @@ from pathlib import Path
 import typer
 import yaml
 from pydantic import ValidationError
+import tempfile
 
 from harness.spec import Spec, load_spec
+from harness.checks import build_matrix, parse_junit, run_pytest
 
 app = typer.Typer(
     help="Harness de práticas de engenharia de software.",
@@ -51,3 +53,24 @@ def spec_validate(
         f"Spec válida ({spec.language}): {n_obj} objetivos, {n_con} restrições.",
         fg=typer.colors.GREEN,
     )
+
+@app.command("check")
+def check(
+    projeto: Path = typer.Argument(Path("."), help="Pasta do projeto a verificar"),
+) -> None:
+    """Corre os testes e apresenta a matriz de rastreabilidade."""
+    spec = _carregar_spec(projeto / "spec" / "project.yaml")
+    with tempfile.TemporaryDirectory() as tmp:
+        xml = Path(tmp) / "resultados.xml"
+        run_pytest(projeto, xml)
+        resultados = parse_junit(xml) if xml.exists() else {}
+    linhas = build_matrix(spec, resultados)
+    typer.echo("\nMatriz de Rastreabilidade:")
+    for linha in linhas:
+        cor = typer.colors.GREEN if linha.status == "OK" else typer.colors.RED
+        estado = typer.style(f"{linha.status:<10}", fg=cor)
+        typer.echo(f"  {linha.req_id:<8} {estado} {', '.join(linha.tests)}")
+    if any(linha.status != "OK" for linha in linhas):
+        typer.secho("\nVerificação FALHOU.", fg=typer.colors.RED)
+        raise typer.Exit(1)
+    typer.secho("\nTodos os requisitos estão cobertos e a passar.", fg=typer.colors.GREEN)
