@@ -1,0 +1,53 @@
+"""Interface de linha de comandos da harness."""
+
+from pathlib import Path
+
+import typer
+import yaml
+from pydantic import ValidationError
+
+from harness.spec import Spec, load_spec
+
+app = typer.Typer(
+    help="Harness de práticas de engenharia de software.",
+    no_args_is_help=True,
+)
+spec_app = typer.Typer(
+    help="Comandos sobre a especificação do projeto.",
+    no_args_is_help=True,
+)
+app.add_typer(spec_app, name="spec")
+
+
+def _carregar_spec(caminho: Path) -> Spec:
+    """Carrega a spec ou termina com uma mensagem de erro legível."""
+    try:
+        return load_spec(caminho)
+    except FileNotFoundError as erro:
+        typer.secho(f"Ficheiro não encontrado: {caminho}", fg=typer.colors.RED)
+        raise typer.Exit(1) from erro
+    except yaml.YAMLError as erro:
+        typer.secho(f"YAML inválido: {erro}", fg=typer.colors.RED)
+        raise typer.Exit(1) from erro
+    except ValidationError as erro:
+        typer.secho("Spec inválida:", fg=typer.colors.RED)
+        for e in erro.errors():
+            local = ".".join(str(x) for x in e["loc"])
+            typer.echo(f"  - {local}: {e['msg']}")
+        raise typer.Exit(1) from erro
+
+
+@spec_app.command("validate")
+def spec_validate(
+    caminho: Path = typer.Argument(
+        Path("spec/project.yaml"),
+        help="Caminho para o ficheiro da especificação",
+    ),
+) -> None:
+    """Valida o ficheiro de especificação YAML."""
+    spec = _carregar_spec(caminho)
+    n_obj, n_con = len(spec.objectives), len(spec.constraints)
+    typer.secho(
+        f"Spec válida ({spec.language}): {n_obj} objetivos, {n_con} restrições.",
+        fg=typer.colors.GREEN,
+    )
