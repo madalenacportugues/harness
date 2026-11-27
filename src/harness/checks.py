@@ -49,14 +49,11 @@ def parse_junit(xml_path: Path) -> dict[str, list[ResultadoTeste]]:
                 resultados.setdefault(req_id, []).append(ResultadoTeste(nome, not falhou))
     return resultados
 
-def build_matrix(
-    spec: Spec, resultados: dict[str, list[ResultadoTeste]]
-) -> list[LinhaMatriz]:
+
+def build_matrix(spec: Spec, resultados: dict[str, list[ResultadoTeste]]) -> list[LinhaMatriz]:
     """Cruza os requisitos da spec com os resultados dos testes."""
     linhas: list[LinhaMatriz] = []
-    requisitos = [
-        (obj.id, obj.text) for obj in spec.objectives
-    ] + [
+    requisitos = [(obj.id, obj.text) for obj in spec.objectives] + [
         (con.id, con.text) for con in spec.constraints
     ]
     for req_id, text in requisitos:

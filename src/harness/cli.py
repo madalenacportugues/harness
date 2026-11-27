@@ -1,14 +1,14 @@
 """Interface de linha de comandos da harness."""
 
+import tempfile
 from pathlib import Path
 
 import typer
 import yaml
 from pydantic import ValidationError
-import tempfile
 
-from harness.spec import Spec, load_spec
 from harness.checks import build_matrix, parse_junit, run_pytest
+from harness.spec import Spec, load_spec
 
 app = typer.Typer(
     help="Harness de práticas de engenharia de software.",
@@ -53,6 +53,7 @@ def spec_validate(
         f"Spec válida ({spec.language}): {n_obj} objetivos, {n_con} restrições.",
         fg=typer.colors.GREEN,
     )
+
 
 @app.command("check")
 def check(
