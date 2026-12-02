@@ -8,7 +8,6 @@ from pathlib import Path
 from harness.ai import ask_ai
 from harness.docs import render_requirements_doc
 from harness.evidence import PacoteEvidencia
-
 from harness.spec import Spec
 
 SYSTEM_REVIEW = """És um revisor sénior de engenharia de software. Analisa a especificação (OBJ/CON), as evidências objetivas (build, lint, testes, docs) e o git diff. Responde APENAS com uma lista JSON válida no formato:

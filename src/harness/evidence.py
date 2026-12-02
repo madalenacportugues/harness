@@ -9,9 +9,8 @@ from harness.adapters.base import LanguageAdapter
 from harness.adapters.haskell import HaskellAdapter
 from harness.adapters.java import JavaAdapter
 from harness.adapters.python import PythonAdapter
-from harness.docs import check_docs_up_to_date
-
 from harness.checks import LinhaMatriz, build_matrix, parse_junit
+from harness.docs import check_docs_up_to_date
 from harness.spec import Spec
 
 

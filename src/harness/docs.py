@@ -19,10 +19,11 @@ def render_requirements_doc(spec: Spec) -> str:
     linhas.extend(["", "## Restrições Verificáveis (`CON`)"])
     if not spec.constraints:
         linhas.append("- *(Sem restrições adicionais definidas)*")
+    else:
         for con in spec.constraints:
             linhas.append(f"- **{con.id}:** {con.text} (`{con.check.type}`)")
-        linhas.append("")
-        return "\n".join(linhas)
+    linhas.append("")
+    return "\n".join(linhas)
 
 
 def sync_docs(project_dir: Path, spec: Spec) -> Path:
