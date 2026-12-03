@@ -1,0 +1,11 @@
+project: meu-projeto
+language: python
+objectives:
+  - id: OBJ-01
+    text: Implementar a funcionalidade principal de meu-projeto
+constraints:
+  - id: CON-01
+    text: Garantir tratamento adequado de entradas inválidas
+    check:
+      type: custom
+      how: Verificado por teste automatizado marcado com CON-01

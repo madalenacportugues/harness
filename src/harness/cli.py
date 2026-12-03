@@ -48,7 +48,12 @@ def cmd_init(
         typer.secho("Linguagem inválida. Usa: python, java ou haskell.", fg=typer.colors.RED)
         raise typer.Exit(1)
     init_project(pasta, lang)  # type: ignore[arg-type]
-    typer.secho(f"Projeto '{pasta}' inicializado para {lang}.", fg=typer.colors.GREEN)
+    typer.secho(
+        f"Projeto '{pasta}' inicializado com sucesso!\n"
+        f"1. Abre '{pasta}/enunciado.txt' e cola o teu enunciado.\n"
+        f"2. Corre: uv run harness spec generate {pasta}",
+        fg=typer.colors.GREEN,
+    )
 
 
 @spec_app.command("validate")
@@ -65,6 +70,44 @@ def spec_validate(
         f"{len(spec.objectives)} OBJ, {len(spec.constraints)} CON.",
         fg=typer.colors.GREEN,
     )
+
+
+@spec_app.command("generate")
+def spec_generate(
+    projeto: Path = typer.Argument(Path("."), help="Pasta do projeto com o enunciado.txt"),
+    lang: str = typer.Option("python", help="Linguagem alvo: python, java ou haskell"),
+) -> None:
+    """Lê o enunciado.txt da pasta e gera o spec/project.yaml automaticamente com IA."""
+    enunciado_path = projeto / "enunciado.txt"
+    if not enunciado_path.exists():
+        typer.secho(f"Ficheiro de enunciado não encontrado: {enunciado_path}", fg=typer.colors.RED)
+        raise typer.Exit(1)
+
+    texto_enunciado = enunciado_path.read_text(encoding="utf-8").strip()
+    nome_projeto = projeto.resolve().name
+
+    sistema = (
+        "És um arquiteto de software. Converte o enunciado fornecido numa "
+        "especificação YAML válida com os campos: project, language, "
+        "objectives (lista de {id: OBJ-01, text: ...}) e constraints "
+        "(lista de {id: CON-01, text: ..., check: {type: pytest|file_exists|grep|custom, ...}}). "
+        "Responde APENAS com YAML válido, sem blocos markdown."
+    )
+    prompt = f"Nome do projeto: {nome_projeto}\nLinguagem: {lang}\n\nEnunciado:\n{texto_enunciado}"
+
+    try:
+        typer.echo("A contactar o agente de IA para gerar a especificação...")
+        resposta = ask_ai(sistema, prompt).strip()
+        yaml_texto = resposta.removeprefix("```yaml").removeprefix("```").removesuffix("```").strip()
+
+        spec_dir = projeto / "spec"
+        spec_dir.mkdir(parents=True, exist_ok=True)
+        spec_file = spec_dir / "project.yaml"
+        spec_file.write_text(yaml_texto + "\n", encoding="utf-8")
+        typer.secho(f"Especificação gerada com sucesso em {spec_file}!", fg=typer.colors.GREEN)
+    except Exception as erro:
+        typer.secho(f"Erro ao gerar especificação com IA: {erro}", fg=typer.colors.RED)
+        raise typer.Exit(1) from erro
 
 
 @spec_app.command("draft")
