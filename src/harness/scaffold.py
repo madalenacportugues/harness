@@ -48,8 +48,15 @@ build-type:         Simple
 
 library
     hs-source-dirs:   src
+    exposed-modules:  Lib
     default-language: Haskell2010
     build-depends:    base >= 4.14
+
+executable {nome}
+    main-is:          Main.hs
+    hs-source-dirs:   app
+    default-language: Haskell2010
+    build-depends:    base >= 4.14, {nome}
 
 test-suite {nome}-test
     type:             exitcode-stdio-1.0
@@ -59,17 +66,35 @@ test-suite {nome}-test
     build-depends:    base >= 4.14, {nome}
 """
 
+MAIN_HS_TEMPLATE = """module Lib where
+
+someFunc :: IO ()
+someFunc = putStrLn "Olá, mundo!"
+"""
+
+APP_MAIN_HS_TEMPLATE = """module Main where
+
+import Lib
+
+main :: IO ()
+main = someFunc
+"""
+
+TEST_SPEC_HS_TEMPLATE = """main :: IO ()
+main = putStrLn "Testes executados com sucesso."
+"""
+
 SPEC_INICIAL_FALLBACK = """project: {nome}
 language: {linguagem}
 objectives:
-  - id: OBJ-01
-    text: Implementar a funcionalidade principal de {nome}
+- id: OBJ-01
+  text: Implementar a funcionalidade principal de {nome}
 constraints:
-  - id: CON-01
-    text: Garantir tratamento adequado de entradas inválidas
-    check:
-      type: custom
-      how: Verificado por teste automatizado marcado com CON-01
+- id: CON-01
+  text: Garantir tratamento adequado de entradas inválidas
+  check:
+    type: custom
+    how: Verificado por teste automatizado marcado com CON-01
 """
 
 HOOK_POST_COMMIT = """#!/usr/bin/env bash
@@ -104,10 +129,24 @@ def ensure_language_scaffold(
             pom_file.write_text(POM_XML_TEMPLATE.format(nome=nome), encoding="utf-8")
     elif linguagem == "haskell":
         (destino / "src").mkdir(exist_ok=True)
+        (destino / "app").mkdir(exist_ok=True)
         (destino / "test").mkdir(exist_ok=True)
+        
         cabal_file = destino / f"{nome}.cabal"
         if not cabal_file.exists():
             cabal_file.write_text(CABAL_TEMPLATE.format(nome=nome), encoding="utf-8")
+            
+        lib_file = destino / "src" / "Lib.hs"
+        if not lib_file.exists():
+            lib_file.write_text(MAIN_HS_TEMPLATE, encoding="utf-8")
+            
+        app_file = destino / "app" / "Main.hs"
+        if not app_file.exists():
+            app_file.write_text(APP_MAIN_HS_TEMPLATE, encoding="utf-8")
+            
+        test_file = destino / "test" / "Spec.hs"
+        if not test_file.exists():
+            test_file.write_text(TEST_SPEC_HS_TEMPLATE, encoding="utf-8")
 
 
 def init_project(destino: Path, linguagem: Literal["python", "java", "haskell"]) -> None:
