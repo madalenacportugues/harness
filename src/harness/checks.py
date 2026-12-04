@@ -1,5 +1,6 @@
 """Leitura de resultados JUnit XML e construção da matriz de rastreabilidade."""
 
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -7,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.spec import Spec
+
+_REQ_PATTERN = re.compile(r"(OBJ|CON)[-_](\d+)", re.IGNORECASE)
 
 
 @dataclass
@@ -37,16 +40,27 @@ def run_pytest(project_dir: Path, xml_path: Path) -> None:
 
 
 def parse_junit(xml_path: Path) -> dict[str, list[ResultadoTeste]]:
-    """Extrai do ficheiro JUnit XML os testes associados a cada requisito."""
+    """Extrai do ficheiro JUnit XML os testes associados a cada requisito (Python, Java e Haskell)."""
     resultados: dict[str, list[ResultadoTeste]] = {}
     raiz = ET.parse(xml_path).getroot()
     for caso in raiz.iter("testcase"):
         falhou = any(caso.find(tag) is not None for tag in ("failure", "error", "skipped"))
         nome = caso.get("name", "?")
+        req_ids: set[str] = set()
+
+        # 1. Suporte Python (@pytest.mark.req) via <property name="req" ...>
         for prop in caso.iter("property"):
             if prop.get("name") == "req":
-                req_id = prop.get("value", "")
-                resultados.setdefault(req_id, []).append(ResultadoTeste(nome, not falhou))
+                valor = prop.get("value", "").strip().upper()
+                if valor:
+                    req_ids.add(valor)
+
+        # 2. Suporte Java / Haskell via nome do teste (ex.: test_OBJ_01_... ou "OBJ-01: ...")
+        for prefixo, numero in _REQ_PATTERN.findall(nome):
+            req_ids.add(f"{prefixo.upper()}-{numero}")
+
+        for req_id in sorted(req_ids):
+            resultados.setdefault(req_id, []).append(ResultadoTeste(nome, not falhou))
     return resultados
 
 

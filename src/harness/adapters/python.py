@@ -24,7 +24,7 @@ class PythonAdapter:
         logs.append(f"[ruff]\n{lint.stdout}{lint.stderr}")
 
         build = subprocess.run(
-            [sys.executable, "-m", "compileall", "-q", "src"],
+            [sys.executable, "-m", "compileall", "-q", "code"],
             cwd=project_dir,
             capture_output=True,
             text=True,

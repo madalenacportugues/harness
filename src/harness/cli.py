@@ -11,7 +11,7 @@ from harness.checks import build_matrix, parse_junit, run_pytest
 from harness.docs import sync_docs
 from harness.evidence import collect_evidence
 from harness.review import decidir, run_review
-from harness.scaffold import init_project
+from harness.scaffold import ensure_language_scaffold, init_project
 from harness.spec import Spec
 
 app = typer.Typer(
@@ -47,14 +47,24 @@ def cmd_init(
     if lang not in ("python", "java", "haskell"):
         typer.secho("Linguagem inválida. Usa: python, java ou haskell.", fg=typer.colors.RED)
         raise typer.Exit(1)
+
     init_project(pasta, lang)  # type: ignore[arg-type]
+
+    caminhos = {
+        "python": (f"{pasta}/code/", f"{pasta}/tests/"),
+        "java": (f"{pasta}/src/main/java/", f"{pasta}/src/test/java/"),
+        "haskell": (f"{pasta}/src/", f"{pasta}/test/"),
+    }
+    pasta_codigo, pasta_testes = caminhos[lang]
+
     typer.secho(
-        f"Projeto '{pasta}' inicializado com sucesso!\n"
+        f"Projeto '{pasta}' ({lang}) inicializado com sucesso!\n"
         f"1. Abre '{pasta}/enunciado.txt' e cola o teu enunciado.\n"
-        f"2. Corre: uv run harness spec generate {pasta}",
+        f"2. Coloca os ficheiros de código dentro da pasta '{pasta_codigo}'.\n"
+        f"3. Coloca os ficheiros de testes dentro da pasta '{pasta_testes}'.\n"
+        f"4. Corre: uv run harness spec generate {pasta}",
         fg=typer.colors.GREEN,
     )
-
 
 @spec_app.command("validate")
 def spec_validate(
@@ -75,36 +85,104 @@ def spec_validate(
 @spec_app.command("generate")
 def spec_generate(
     projeto: Path = typer.Argument(Path("."), help="Pasta do projeto com o enunciado.txt"),
-    lang: str = typer.Option("python", help="Linguagem alvo: python, java ou haskell"),
+    lang: str | None = typer.Option(None, help="Linguagem alvo: python, java ou haskell"),
 ) -> None:
     """Lê o enunciado.txt da pasta e gera o spec/project.yaml automaticamente com IA."""
+    if lang is not None and lang not in ("python", "java", "haskell"):
+        typer.secho("Linguagem inválida. Usa: python, java ou haskell.", fg=typer.colors.RED)
+        raise typer.Exit(1)
+
     enunciado_path = projeto / "enunciado.txt"
     if not enunciado_path.exists():
         typer.secho(f"Ficheiro de enunciado não encontrado: {enunciado_path}", fg=typer.colors.RED)
         raise typer.Exit(1)
 
-    texto_enunciado = enunciado_path.read_text(encoding="utf-8").strip()
+    # Ignora linhas vazias e comentários (#) do template inicial
+    linhas_uteis = [
+        linha
+        for linha in enunciado_path.read_text(encoding="utf-8").splitlines()
+        if linha.strip() and not linha.strip().startswith("#")
+    ]
+    if not linhas_uteis:
+        typer.secho(
+            f"O ficheiro {enunciado_path} ainda está vazio ou só tem comentários.",
+            fg=typer.colors.RED,
+        )
+        raise typer.Exit(1)
+
+    # Lê a linguagem já configurada pelo `init` (se existir) como fallback
+    spec_file = projeto / "spec" / "project.yaml"
+    lang_existente = "python"
+    if spec_file.exists():
+        dados_existentes = yaml.safe_load(spec_file.read_text(encoding="utf-8")) or {}
+        if dados_existentes.get("language") in ("python", "java", "haskell"):
+            lang_existente = dados_existentes["language"]
+
     nome_projeto = projeto.resolve().name
+    texto_enunciado = "\n".join(linhas_uteis)
+
+    regra_lang = (
+        f"Usa obrigatoriamente 'language: {lang}'."
+        if lang
+        else (
+            "Identifica a linguagem pedida no enunciado ('python', 'java' ou 'haskell' em minúsculas). "
+            f"Se o enunciado não especificar nenhuma dessas três linguagens, usa '{lang_existente}'."
+        )
+    )
 
     sistema = (
-        "És um arquiteto de software. Converte o enunciado fornecido numa "
-        "especificação YAML válida com os campos: project, language, "
-        "objectives (lista de {id: OBJ-01, text: ...}) e constraints "
-        "(lista de {id: CON-01, text: ..., check: {type: pytest|file_exists|grep|custom, ...}}). "
-        "Responde APENAS com YAML válido, sem blocos markdown."
+        "És um arquiteto de software. Analisa o enunciado fornecido e extrai os objetivos "
+        "funcionais (OBJ-01, OBJ-02, ...) e as restrições verificáveis (CON-01, CON-02, ...).\n"
+        f"{regra_lang}\n"
+        "Responde APENAS com YAML válido (sem blocos ```yaml), seguindo exatamente este esquema:\n"
+        f"project: {nome_projeto}\n"
+        "language: python | java | haskell\n"
+        "objectives:\n"
+        "  - id: OBJ-01\n"
+        '    text: "Descrição do objetivo"\n'
+        "constraints:\n"
+        "  - id: CON-01\n"
+        '    text: "Descrição da restrição"\n'
+        "    check:\n"
+        "      type: custom\n"
+        '      how: "Verificado por teste automatizado marcado com CON-01"\n'
+        "Regras obrigatórias: não inventes campos extra; language tem de ser exatamente "
+        "'python', 'java' ou 'haskell'; check.type tem de ser 'custom', 'max_length' ou 'range'; "
+        "todos os textos têm de ter pelo menos 5 caracteres."
     )
-    prompt = f"Nome do projeto: {nome_projeto}\nLinguagem: {lang}\n\nEnunciado:\n{texto_enunciado}"
+    prompt = f"Enunciado:\n{texto_enunciado}"
 
     try:
-        typer.echo("A contactar o agente de IA para gerar a especificação...")
+        typer.echo("A contactar o agente de IA para extrair objetivos e restrições...")
         resposta = ask_ai(sistema, prompt).strip()
         yaml_texto = resposta.removeprefix("```yaml").removeprefix("```").removesuffix("```").strip()
 
+        # Valida o YAML com o Pydantic (spec.py) antes de gravar o ficheiro
+        dados = yaml.safe_load(yaml_texto)
+        if lang:
+            dados["language"] = lang
+        spec_validada = Spec.model_validate(dados)
+
         spec_dir = projeto / "spec"
         spec_dir.mkdir(parents=True, exist_ok=True)
-        spec_file = spec_dir / "project.yaml"
-        spec_file.write_text(yaml_texto + "\n", encoding="utf-8")
-        typer.secho(f"Especificação gerada com sucesso em {spec_file}!", fg=typer.colors.GREEN)
+        spec_file.write_text(
+            yaml.safe_dump(spec_validada.model_dump(mode="json"), sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+
+        # Garante a estrutura de pastas/build (ex.: pom.xml + src/main/java para Java)
+        ensure_language_scaffold(projeto, spec_validada.language)
+        if spec_validada.language != "python":
+            for pasta_py in ("code", "tests"):
+                p = projeto / pasta_py
+                if p.exists() and not any(p.iterdir()):
+                    p.rmdir()
+
+        typer.secho(
+            f"Especificação gerada e validada em {spec_file} ({spec_validada.language}) — "
+            f"{len(spec_validada.objectives)} OBJ, {len(spec_validada.constraints)} CON!",
+            fg=typer.colors.GREEN,
+        )
     except Exception as erro:
         typer.secho(f"Erro ao gerar especificação com IA: {erro}", fg=typer.colors.RED)
         raise typer.Exit(1) from erro
@@ -148,13 +226,14 @@ def docs_sync(
 def check(
     projeto: Path = typer.Argument(Path("."), help="Pasta do projeto a verificar"),
 ) -> None:
-    """Corre os testes e apresenta a matriz de rastreabilidade."""
+    """Corre os testes através do adaptador da linguagem e apresenta a matriz de rastreabilidade."""
     spec = _carregar_spec(projeto / "spec" / "project.yaml")
-    with tempfile.TemporaryDirectory() as tmp:
-        xml = Path(tmp) / "resultados.xml"
-        run_pytest(projeto, xml)
-        resultados = parse_junit(xml) if xml.exists() else {}
-        linhas = build_matrix(spec, resultados)
+    pacote = collect_evidence(projeto, spec)
+    linhas = pacote.matriz
+
+    if not pacote.build_ok:
+        typer.secho("\nErro de compilação/build:", fg=typer.colors.RED)
+        typer.echo(pacote.logs)
 
     typer.echo("\nMatriz de Rastreabilidade:")
     for linha in linhas:
